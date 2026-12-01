@@ -186,19 +186,20 @@ function vTenants(){
       <label>NIF / CIF<input name="nif"></label>
       <label>Email<input name="email" type="email"></label>
       <label>Teléfono<input name="telefono"></label>
+      <label>Dirección fiscal<input name="direccion"></label>
       <label>Propiedad<select name="propId">${db.props.map(p=>`<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></label>
       <label>Fecha de inicio<input name="inicio" type="date" value="${hoy()}"></label>
       <button class="p">Guardar</button>
     </form>
   </div>
   <div class="card"><table>
-    <tr><th>Nombre</th><th>NIF/CIF</th><th>Contacto</th><th>Propiedad</th><th>Desde</th><th></th></tr>
-    ${db.tenants.map(t=>`<tr><td>${esc(t.nombre)}</td><td>${esc(t.nif)}</td><td>${esc(t.email)}<br>${esc(t.telefono)}</td><td>${esc(propName(t.propId))}</td><td>${esc(t.inicio)}</td>
-      <td><button class="d" onclick="delTenant('${t.id}')">Eliminar</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">Sin inquilinos.</td></tr>'}
+    <tr><th>Nombre</th><th>NIF/CIF</th><th>Contacto</th><th>Dirección</th><th>Propiedad</th><th>Desde</th><th></th></tr>
+    ${db.tenants.map(t=>`<tr><td>${esc(t.nombre)}</td><td>${esc(t.nif)}</td><td>${esc(t.email)}<br>${esc(t.telefono)}</td><td>${esc(t.direccion)}</td><td>${esc(propName(t.propId))}</td><td>${esc(t.inicio)}</td>
+      <td><button class="d" onclick="delTenant('${t.id}')">Eliminar</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">Sin inquilinos.</td></tr>'}
   </table></div>`;
 }
 function addTenant(e){e.preventDefault();const f=e.target;
-  db.tenants.push({id:uid(),nombre:f.nombre.value,nif:f.nif.value,email:f.email.value,telefono:f.telefono.value,propId:f.propId.value,inicio:f.inicio.value});
+  db.tenants.push({id:uid(),nombre:f.nombre.value,nif:f.nif.value,email:f.email.value,telefono:f.telefono.value,direccion:f.direccion.value,propId:f.propId.value,inicio:f.inicio.value});
   save();render();return false;}
 function delTenant(id){if(!confirm('¿Eliminar inquilino?'))return;db.tenants=db.tenants.filter(t=>t.id!==id);save();render();}
 
@@ -267,7 +268,7 @@ function verPDF(id){
       <div>${s.plantilla==='moderna'?'':logo}<h1>${esc(s.nombre||'Factura')}</h1><div class="meta">${esc(s.nif)}<br>${esc(s.direccion)}</div></div>
       <div style="text-align:right">${s.plantilla==='moderna'?logo:''}<div class="meta">Factura</div><b>${esc(i.num)}</b><div class="meta">${esc(i.fecha)}</div></div>
     </div>
-    <div class="box"><b>Facturar a:</b><br>${esc(t.nombre)}<br>${esc(t.nif)}<br>${esc(t.email||'')}<br><span class="meta">${esc(p?p.nombre:'')} · ${esc(p?p.direccion:'')}</span></div>
+    <div class="box"><b>Facturar a:</b><br>${esc(t.nombre)}<br>${esc(t.nif)}<br>${esc(t.direccion||'')}<br>${esc(t.email||'')}<br><span class="meta">${esc(p?p.nombre:'')} · ${esc(p?p.direccion:'')}</span></div>
     <table><tr><th>Concepto</th><th class="r">Base</th></tr><tr><td>${esc(i.concepto)}</td><td class="r">${eur(i.base)}</td></tr>
       <tr><td>IVA ${i.ivaPct}%</td><td class="r">${eur(i.ivaAmt)}</td></tr>
       ${i.retPct?`<tr><td>Retención IRPF −${i.retPct}%</td><td class="r">−${eur(i.retAmt)}</td></tr>`:''}</table>

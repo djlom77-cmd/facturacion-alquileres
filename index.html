@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>Facturación de alquileres</title>
+<style>
+  :root{--bg:#f4f6f8;--card:#fff;--ink:#1f2937;--muted:#6b7280;--brand:#0f766e;--ok:#15803d;--bad:#b91c1c;--line:#e5e7eb}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--brand);color:#fff;padding:14px 18px;position:sticky;top:0;z-index:5}
+  header h1{margin:0 0 10px;font-size:20px}
+  nav{display:flex;gap:6px;overflow-x:auto}
+  nav button{background:rgba(255,255,255,.15);color:#fff;border:0;border-radius:999px;padding:8px 14px;font-weight:600;white-space:nowrap;cursor:pointer}
+  nav button.on{background:#fff;color:var(--brand)}
+  main{padding:18px;max-width:1000px;margin:0 auto}
+  h2{margin:0 0 14px;font-size:22px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+  .kpi{background:var(--card);border-radius:14px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+  .kpi small{color:var(--muted);font-weight:600}
+  .kpi b{display:block;font-size:22px;margin-top:4px}
+  .card{background:var(--card);border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:16px}
+  .card h3{margin:0 0 10px;font-size:16px}
+  form.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}
+  label{display:flex;flex-direction:column;font-size:13px;color:var(--muted);font-weight:600;gap:4px}
+  input,select,textarea{padding:9px;border:1px solid var(--line);border-radius:8px;font:inherit;color:var(--ink);background:#fff}
+  .chk{flex-direction:row;align-items:center;gap:8px}
+  button.p{background:var(--brand);color:#fff;border:0;border-radius:8px;padding:10px 14px;font-weight:700;cursor:pointer}
+  button.s{background:#e5e7eb;color:var(--ink);border:0;border-radius:8px;padding:7px 10px;font-weight:600;cursor:pointer;font-size:13px}
+  button.d{background:#fee2e2;color:var(--bad);border:0;border-radius:8px;padding:7px 10px;font-weight:600;cursor:pointer;font-size:13px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 6px;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-size:12px;text-transform:uppercase}
+  td.r,th.r{text-align:right}
+  .tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .pagada{background:#dcfce7;color:var(--ok)} .pendiente{background:#fef3c7;color:#92400e}
+  .note{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.4}
+  .props{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .muted{color:var(--muted)}
+  svg text{font-size:11px;fill:var(--muted)}
+  .legend span{display:inline-block;margin-right:14px;font-size:13px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:middle}
+</style>
+</head>
+<body>
+<header>
+  <h1>🏠 Facturación de alquileres</h1>
+  <nav>
+    <button data-v="inicio" onclick="go('inicio')">Inicio</button>
+    <button data-v="propiedades" onclick="go('propiedades')">Viviendas y locales</button>
+    <button data-v="inquilinos" onclick="go('inquilinos')">Inquilinos</button>
+    <button data-v="facturas" onclick="go('facturas')">Facturas</button>
+    <button data-v="gastos" onclick="go('gastos')">Gastos</button>
+    <button data-v="ajustes" onclick="go('ajustes')">Ajustes</button>
+  </nav>
+</header>
+<main id="app"></main>
+
+<script>
+const KEY='facturacion_alquileres_v1';
+const uid=()=>Math.random().toString(36).slice(2,9);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>(Number(n)||0).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
+const hoy=()=>new Date().toISOString().slice(0,10);
+
+function load(){
+  try{const d=JSON.parse(localStorage.getItem(KEY)); if(d) return d;}catch(e){}
+  return {settings:{nombre:'',nif:'',direccion:'',iban:'',logo:'',plantilla:'moderna',ivaLocal:21,ivaVivienda:0,irpf:19,serie:'F',siguiente:1},
+          props:[],tenants:[],invoices:[],expenses:[]};
+}
+let db=load();
+function save(){localStorage.setItem(KEY,JSON.stringify(db));}
+
+let view='inicio';
+const views={inicio:vInicio,propiedades:vProps,inquilinos:vTenants,facturas:vInvoices,gastos:vExpenses,ajustes:vSettings};
+function go(v){view=v;render();}
+function render(){
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+  document.getElementById('app').innerHTML=views[view]();
+  if(view==='inicio') drawChart();
+}
+function propName(id){const p=db.props.find(x=>x.id===id);return p?p.nombre:'—';}
+function tenantName(id){const t=db.tenants.find(x=>x.id===id);return t?t.nombre:'—';}
+function opts(list,sel){return list.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.nombre)}</option>`).join('');}
+
+/* ---------- INICIO: resumen y gráficos ---------- */
+function vInicio(){
+  const year=new Date().getFullYear()+'';
+  const inv=db.invoices.filter(i=>i.fecha.startsWith(year));
+  const exp=db.expenses.filter(e=>e.fecha.startsWith(year));
+  const cobrado=inv.filter(i=>i.estado==='pagada').reduce((a,i)=>a+i.total,0);
+  const pendiente=inv.filter(i=>i.estado!=='pagada').reduce((a,i)=>a+i.total,0);
+  const gastos=exp.reduce((a,e)=>a+(+e.importe||0),0);
+  const ocupadas=db.props.length;
+  return `
+  <h2>Resumen ${year}</h2>
+  <div class="grid">
+    <div class="kpi"><small>Cobrado</small><b>${eur(cobrado)}</b></div>
+    <div class="kpi"><small>Pendiente de cobro</small><b>${eur(pendiente)}</b></div>
+    <div class="kpi"><small>Gastos</small><b>${eur(gastos)}</b></div>
+    <div class="kpi"><small>Resultado (cobrado − gastos)</small><b>${eur(cobrado-gastos)}</b></div>
+    <div class="kpi"><small>Viviendas y locales</small><b>${ocupadas}</b></div>
+    <div class="kpi"><small>Inquilinos</small><b>${db.tenants.length}</b></div>
+  </div>
+  <div class="card">
+    <h3>Ingresos y gastos (últimos 6 meses)</h3>
+    <div class="legend"><span><i style="background:#0f766e"></i>Facturado</span><span><i style="background:#f59e0b"></i>Gastos</span></div>
+    <svg id="chart" viewBox="0 0 600 260" width="100%" style="margin-top:8px"></svg>
+  </div>
+  <div class="card">
+    <h3>Ingresos por vivienda o local (${year})</h3>
+    <table><tr><th>Propiedad</th><th>Tipo</th><th class="r">Facturado</th><th class="r">Gastos</th></tr>
+    ${db.props.map(p=>{
+      const f=inv.filter(i=>i.propId===p.id).reduce((a,i)=>a+i.total,0);
+      const g=exp.filter(e=>e.propId===p.id).reduce((a,e)=>a+(+e.importe||0),0);
+      return `<tr><td>${esc(p.nombre)}</td><td>${p.tipo}</td><td class="r">${eur(f)}</td><td class="r">${eur(g)}</td></tr>`;
+    }).join('') || '<tr><td colspan="4" class="muted">Añade tus viviendas y locales para ver el desglose.</td></tr>'}
+    </table>
+  </div>`;
+}
+function drawChart(){
+  const svg=document.getElementById('chart'); if(!svg) return;
+  const meses=[];const now=new Date();
+  for(let k=5;k>=0;k--){const d=new Date(now.getFullYear(),now.getMonth()-k,1);meses.push({key:d.toISOString().slice(0,7),lab:d.toLocaleString('es-ES',{month:'short'})});}
+  const data=meses.map(m=>({lab:m.lab,
+    ing:db.invoices.filter(i=>i.fecha.startsWith(m.key)).reduce((a,i)=>a+i.total,0),
+    gas:db.expenses.filter(e=>e.fecha.startsWith(m.key)).reduce((a,e)=>a+(+e.importe||0),0)}));
+  const max=Math.max(1,...data.flatMap(d=>[d.ing,d.gas]));
+  const W=600,H=260,pad=30,bw=24,step=(W-pad*2)/data.length;
+  let s='';
+  for(let g=0;g<=4;g++){const y=H-pad-(H-pad*2)*g/4;s+=`<line x1="${pad}" x2="${W-pad}" y1="${y}" y2="${y}" stroke="#e5e7eb"/><text x="4" y="${y+4}">${Math.round(max*g/4)}€</text>`;}
+  data.forEach((d,i)=>{
+    const x=pad+i*step+step/2-bw;
+    const hi=(H-pad*2)*d.ing/max, hg=(H-pad*2)*d.gas/max;
+    s+=`<rect x="${x}" y="${H-pad-hi}" width="${bw}" height="${hi}" rx="4" fill="#0f766e"/>`;
+    s+=`<rect x="${x+bw+4}" y="${H-pad-hg}" width="${bw}" height="${hg}" rx="4" fill="#f59e0b"/>`;
+    s+=`<text x="${x+bw}" y="${H-8}" text-anchor="middle">${d.lab}</text>`;
+  });
+  svg.innerHTML=s;
+}
+
+/* ---------- VIVIENDAS Y LOCALES ---------- */
+function vProps(){
+  return `<h2>Viviendas y locales</h2>
+  <div class="card"><h3>Añadir</h3>
+    <form class="f" onsubmit="addProp(event)">
+      <label>Tipo<select name="tipo"><option value="vivienda">Vivienda</option><option value="local">Local comercial</option></select></label>
+      <label>Nombre<input name="nombre" required placeholder="Piso Calle Mayor 5"></label>
+      <label>Dirección<input name="direccion"></label>
+      <label>Renta mensual (€)<input name="renta" type="number" step="0.01"></label>
+      <button class="p">Guardar</button>
+    </form>
+  </div>
+  <div class="props">${db.props.map(p=>`
+    <div class="card"><h3>${esc(p.nombre)}</h3>
+      <div class="muted">${p.tipo==='local'?'Local comercial':'Vivienda'} · ${esc(p.direccion)}</div>
+      <div style="margin:8px 0"><b>${eur(p.renta)}</b> / mes</div>
+      <div class="muted">Inquilinos: ${db.tenants.filter(t=>t.propId===p.id).map(t=>esc(t.nombre)).join(', ')||'ninguno'}</div>
+      <div style="margin-top:10px"><button class="d" onclick="delProp('${p.id}')">Eliminar</button></div>
+    </div>`).join('')||'<p class="muted">Todavía no tienes viviendas ni locales.</p>'}</div>`;
+}
+function addProp(e){e.preventDefault();const f=e.target;
+  db.props.push({id:uid(),tipo:f.tipo.value,nombre:f.nombre.value,direccion:f.direccion.value,renta:+f.renta.value||0});
+  save();render();return false;}
+function delProp(id){if(!confirm('¿Eliminar esta propiedad? Sus facturas se conservan.'))return;db.props=db.props.filter(p=>p.id!==id);save();render();}
+
+/* ---------- INQUILINOS ---------- */
+function vTenants(){
+  return `<h2>Inquilinos</h2>
+  <div class="card"><h3>Incorporar inquilino</h3>
+    <form class="f" onsubmit="addTenant(event)">
+      <label>Nombre o razón social<input name="nombre" required></label>
+      <label>NIF / CIF<input name="nif"></label>
+      <label>Email<input name="email" type="email"></label>
+      <label>Teléfono<input name="telefono"></label>
+      <label>Propiedad<select name="propId">${db.props.map(p=>`<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></label>
+      <label>Fecha de inicio<input name="inicio" type="date" value="${hoy()}"></label>
+      <button class="p">Guardar</button>
+    </form>
+  </div>
+  <div class="card"><table>
+    <tr><th>Nombre</th><th>NIF/CIF</th><th>Contacto</th><th>Propiedad</th><th>Desde</th><th></th></tr>
+    ${db.tenants.map(t=>`<tr><td>${esc(t.nombre)}</td><td>${esc(t.nif)}</td><td>${esc(t.email)}<br>${esc(t.telefono)}</td><td>${esc(propName(t.propId))}</td><td>${esc(t.inicio)}</td>
+      <td><button class="d" onclick="delTenant('${t.id}')">Eliminar</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted">Sin inquilinos.</td></tr>'}
+  </table></div>`;
+}
+function addTenant(e){e.preventDefault();const f=e.target;
+  db.tenants.push({id:uid(),nombre:f.nombre.value,nif:f.nif.value,email:f.email.value,telefono:f.telefono.value,propId:f.propId.value,inicio:f.inicio.value});
+  save();render();return false;}
+function delTenant(id){if(!confirm('¿Eliminar inquilino?'))return;db.tenants=db.tenants.filter(t=>t.id!==id);save();render();}
+
+/* ---------- FACTURAS ---------- */
+function vInvoices(){
+  const sinDatos=!db.props.length||!db.tenants.length;
+  const s=db.settings;
+  return `<h2>Facturas</h2>
+  ${sinDatos?'<div class="card muted">Para facturar necesitas al menos una vivienda o local y un inquilino.</div>':`
+  <div class="card"><h3>Nueva factura</h3>
+    <form class="f" onsubmit="addInvoice(event)">
+      <label>Fecha<input name="fecha" type="date" value="${hoy()}" required></label>
+      <label>Propiedad<select name="propId">${db.props.map(p=>`<option value="${p.id}">${esc(p.nombre)} (${p.tipo==='local'?'local':'vivienda'})</option>`).join('')}</select></label>
+      <label>Inquilino<select name="tenantId">${opts(db.tenants)}</select></label>
+      <label>Concepto<input name="concepto" value="Alquiler mensual" required></label>
+      <label>Base imponible (€)<input name="base" type="number" step="0.01" required></label>
+      <label class="chk"><input type="checkbox" name="ret"> Aplicar retención IRPF ${s.irpf}%</label>
+      <button class="p">Crear factura</button>
+    </form>
+    <p class="note">IVA automático: ${s.ivaLocal}% para locales y ${s.ivaVivienda}% para viviendas (vivienda habitual suele estar exenta). Revisa con tu gestor cuándo aplica la retención del ${s.irpf}%.</p>
+  </div>`}
+  <div class="card"><table>
+    <tr><th>Nº</th><th>Fecha</th><th>Inquilino</th><th>Propiedad</th><th class="r">Base</th><th class="r">IVA</th><th class="r">Ret.</th><th class="r">Total</th><th>Estado</th><th></th></tr>
+    ${db.invoices.slice().sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(i=>`<tr>
+      <td>${esc(i.num)}</td><td>${esc(i.fecha)}</td><td>${esc(tenantName(i.tenantId))}</td><td>${esc(propName(i.propId))}</td>
+      <td class="r">${eur(i.base)}</td><td class="r">${eur(i.ivaAmt)}</td><td class="r">${eur(i.retAmt)}</td><td class="r"><b>${eur(i.total)}</b></td>
+      <td><span class="tag ${i.estado==='pagada'?'pagada':'pendiente'}">${i.estado}</span></td>
+      <td style="white-space:nowrap">
+        <button class="s" onclick="verPDF('${i.id}')">PDF</button>
+        <button class="s" onclick="toggleEstado('${i.id}')">${i.estado==='pagada'?'Pendiente':'Cobrada'}</button>
+        <button class="d" onclick="delInvoice('${i.id}')">×</button></td></tr>`).join('')||'<tr><td colspan="10" class="muted">Sin facturas todavía.</td></tr>'}
+  </table></div>`;
+}
+function addInvoice(e){e.preventDefault();const f=e.target;
+  const prop=db.props.find(p=>p.id===f.propId.value); const s=db.settings;
+  const base=+f.base.value||0;
+  const ivaPct=prop.tipo==='local'?s.ivaLocal:s.ivaVivienda;
+  const retPct=f.ret.checked?s.irpf:0;
+  const ivaAmt=base*ivaPct/100, retAmt=base*retPct/100;
+  const num=`${s.serie}-${f.fecha.value.slice(0,4)}-${String(s.siguiente).padStart(3,'0')}`;
+  s.siguiente++;
+  db.invoices.push({id:uid(),num,fecha:f.fecha.value,propId:prop.id,tenantId:f.tenantId.value,concepto:f.concepto.value,
+    base,ivaPct,ivaAmt,retPct,retAmt,total:base+ivaAmt-retAmt,estado:'pendiente'});
+  save();render();return false;}
+function toggleEstado(id){const i=db.invoices.find(x=>x.id===id);i.estado=i.estado==='pagada'?'pendiente':'pagada';save();render();}
+function delInvoice(id){if(!confirm('¿Eliminar factura?'))return;db.invoices=db.invoices.filter(x=>x.id!==id);save();render();}
+
+/* ---------- PDF (plantillas) ---------- */
+const CSS={
+ clasica:`body{font-family:Georgia,serif;color:#222}.top{display:flex;justify-content:space-between;border-bottom:3px double #444;padding-bottom:14px}
+   h1{font-size:26px;margin:0;letter-spacing:2px}.tot{font-size:18px;font-weight:bold}table{width:100%;border-collapse:collapse;margin-top:20px}
+   th,td{border-bottom:1px solid #999;padding:8px;text-align:left}th.r,td.r{text-align:right}`,
+ moderna:`body{font-family:system-ui,Helvetica,Arial,sans-serif;color:#1f2937}.band{background:#0f766e;color:#fff;padding:24px;border-radius:12px;display:flex;justify-content:space-between;align-items:center}
+   h1{margin:0;font-size:24px}.box{background:#f1f5f9;border-radius:10px;padding:12px;margin-top:14px}
+   table{width:100%;border-collapse:collapse;margin-top:18px}th{color:#0f766e;text-transform:uppercase;font-size:11px;text-align:left;padding:8px}
+   td{padding:10px 8px;border-bottom:1px solid #e5e7eb}th.r,td.r{text-align:right}.tot{background:#0f766e;color:#fff;font-weight:bold;padding:12px;border-radius:10px;margin-top:12px;display:flex;justify-content:space-between}`,
+ minimal:`body{font-family:Helvetica,Arial,sans-serif;color:#111}h1{font-size:18px;font-weight:600;margin:0}.meta{color:#666;font-size:12px;margin-top:4px}
+   table{width:100%;border-collapse:collapse;margin-top:30px;font-size:13px}th{text-align:left;font-weight:500;color:#666;border-bottom:1px solid #111;padding:6px 0}
+   td{padding:8px 0;border-bottom:1px solid #eee}th.r,td.r{text-align:right}.tot{margin-top:18px;text-align:right;font-size:16px}`
+};
+function verPDF(id){
+  const i=db.invoices.find(x=>x.id===id), s=db.settings, p=db.props.find(x=>x.id===i.propId), t=db.tenants.find(x=>x.id===i.tenantId)||{};
+  const logo=s.logo?`<img src="${s.logo}" style="max-height:70px;max-width:180px">`:'';
+  const body=`
+    <div class="${s.plantilla==='moderna'?'band':'top'}">
+      <div>${s.plantilla==='moderna'?'':logo}<h1>${esc(s.nombre||'Factura')}</h1><div class="meta">${esc(s.nif)}<br>${esc(s.direccion)}</div></div>
+      <div style="text-align:right">${s.plantilla==='moderna'?logo:''}<div class="meta">Factura</div><b>${esc(i.num)}</b><div class="meta">${esc(i.fecha)}</div></div>
+    </div>
+    <div class="box"><b>Facturar a:</b><br>${esc(t.nombre)}<br>${esc(t.nif)}<br>${esc(t.email||'')}<br><span class="meta">${esc(p?p.nombre:'')} · ${esc(p?p.direccion:'')}</span></div>
+    <table><tr><th>Concepto</th><th class="r">Base</th></tr><tr><td>${esc(i.concepto)}</td><td class="r">${eur(i.base)}</td></tr>
+      <tr><td>IVA ${i.ivaPct}%</td><td class="r">${eur(i.ivaAmt)}</td></tr>
+      ${i.retPct?`<tr><td>Retención IRPF −${i.retPct}%</td><td class="r">−${eur(i.retAmt)}</td></tr>`:''}</table>
+    <div class="${s.plantilla==='moderna'?'tot':'tot'}"><span>Total</span><span>${eur(i.total)}</span></div>
+    ${s.iban?`<p class="meta" style="margin-top:24px">Pago por transferencia · IBAN ${esc(s.iban)}</p>`:''}`;
+  const w=window.open('','_blank');
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(i.num)}</title>
+    <style>@page{size:A4;margin:18mm} body{padding:10mm}.meta{color:#666;font-size:12px} ${CSS[s.plantilla]||CSS.moderna}</style></head><body>${body}</body></html>`);
+  w.document.close();
+  setTimeout(()=>w.print(),400);
+}
+
+/* ---------- GASTOS ---------- */
+function vExpenses(){
+  return `<h2>Gastos</h2>
+  <div class="card"><h3>Registrar gasto</h3>
+    <form class="f" onsubmit="addExpense(event)">
+      <label>Fecha<input name="fecha" type="date" value="${hoy()}" required></label>
+      <label>Concepto<input name="concepto" required placeholder="Reparación, IBI, seguro…"></label>
+      <label>Importe (€)<input name="importe" type="number" step="0.01" required></label>
+      <label>Propiedad<select name="propId"><option value="">General</option>${db.props.map(p=>`<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}</select></label>
+      <button class="p">Guardar</button>
+    </form>
+  </div>
+  <div class="card"><table>
+    <tr><th>Fecha</th><th>Concepto</th><th>Propiedad</th><th class="r">Importe</th><th></th></tr>
+    ${db.expenses.slice().sort((a,b)=>b.fecha.localeCompare(a.fecha)).map(e=>`<tr><td>${esc(e.fecha)}</td><td>${esc(e.concepto)}</td><td>${esc(e.propId?propName(e.propId):'General')}</td><td class="r">${eur(e.importe)}</td>
+      <td><button class="d" onclick="delExpense('${e.id}')">×</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">Sin gastos.</td></tr>'}
+  </table></div>`;
+}
+function addExpense(e){e.preventDefault();const f=e.target;
+  db.expenses.push({id:uid(),fecha:f.fecha.value,concepto:f.concepto.value,importe:+f.importe.value||0,propId:f.propId.value||''});
+  save();render();return false;}
+function delExpense(id){db.expenses=db.expenses.filter(x=>x.id!==id);save();render();}
+
+/* ---------- AJUSTES ---------- */
+function vSettings(){
+  const s=db.settings;
+  return `<h2>Ajustes</h2>
+  <div class="card"><h3>Datos de tu negocio</h3>
+    <form class="f" onsubmit="saveSettings(event)">
+      <label>Nombre / razón social<input name="nombre" value="${esc(s.nombre)}"></label>
+      <label>NIF / CIF<input name="nif" value="${esc(s.nif)}"></label>
+      <label>Dirección<input name="direccion" value="${esc(s.direccion)}"></label>
+      <label>IBAN<input name="iban" value="${esc(s.iban)}"></label>
+      <label>Serie de factura<input name="serie" value="${esc(s.serie)}"></label>
+      <label>IVA locales (%)<input name="ivaLocal" type="number" value="${s.ivaLocal}"></label>
+      <label>IVA viviendas (%)<input name="ivaVivienda" type="number" value="${s.ivaVivienda}"></label>
+      <label>Retención IRPF (%)<input name="irpf" type="number" value="${s.irpf}"></label>
+      <label>Plantilla de PDF<select name="plantilla">
+        ${[['clasica','Clásica (serif, elegante)'],['moderna','Moderna (color y bloques)'],['minimal','Minimal (sobria)']].map(([v,l])=>`<option value="${v}" ${s.plantilla===v?'selected':''}>${l}</option>`).join('')}
+      </select></label>
+      <button class="p">Guardar ajustes</button>
+    </form>
+  </div>
+  <div class="card"><h3>Logotipo</h3>
+    ${s.logo?`<img src="${s.logo}" style="max-height:80px;margin-bottom:10px"><br>`:''}
+    <input type="file" accept="image/*" onchange="subirLogo(this.files[0])">
+    <p class="note">Se guarda en este dispositivo y aparece en el PDF de las facturas.</p>
+  </div>
+  <div class="card"><h3>Copia de seguridad</h3>
+    <p class="note">Los datos se guardan en este navegador. Descarga una copia periódicamente o al cambiar de dispositivo.</p>
+    <button class="s" onclick="exportar()">Exportar datos</button>
+    <input type="file" accept="application/json" onchange="importar(this.files[0])" style="margin-left:8px">
+  </div>`;
+}
+function saveSettings(e){e.preventDefault();const f=e.target;
+  Object.assign(db.settings,{nombre:f.nombre.value,nif:f.nif.value,direccion:f.direccion.value,iban:f.iban.value,serie:f.serie.value,
+    ivaLocal:+f.ivaLocal.value,ivaVivienda:+f.ivaVivienda.value,irpf:+f.irpf.value,plantilla:f.plantilla.value});
+  save();alert('Ajustes guardados');return false;}
+function subirLogo(file){if(!file)return;const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{
+  const c=document.createElement('canvas');const k=Math.min(1,400/img.width);c.width=img.width*k;c.height=img.height*k;
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);db.settings.logo=c.toDataURL('image/png');save();render();};img.src=r.result;};r.readAsDataURL(file);}
+function exportar(){const b=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});const a=document.createElement('a');
+  a.href=URL.createObjectURL(b);a.download='copia_facturacion_'+hoy()+'.json';a.click();}
+function importar(file){if(!file)return;const r=new FileReader();r.onload=()=>{try{db=JSON.parse(r.result);save();render();alert('Datos importados');}catch(e){alert('Archivo no válido');}};r.readAsText(file);}
+
+/* ---------- ARRANQUE ---------- */
+render();
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f766e">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
-<title>Facturación de alquileres</title>
+<title>LOMBARDO Alquileres · Facturación</title>
 <style>
   :root{--bg:#f4f6f8;--card:#fff;--ink:#1f2937;--muted:#6b7280;--brand:#0f766e;--ok:#15803d;--bad:#b91c1c;--line:#e5e7eb}
   *{box-sizing:border-box}
@@ -47,7 +47,7 @@
 </head>
 <body>
 <header>
-  <h1>🏠 Facturación de alquileres</h1>
+  <h1 style="display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:.3px"><img src="icon-192.png" alt="" style="width:34px;height:34px;border-radius:9px">LOMBARDO <span style="font-weight:400;opacity:.85;margin-left:4px">Alquileres</span></h1>
   <nav>
     <button data-v="inicio" onclick="go('inicio')">Inicio</button>
     <button data-v="propiedades" onclick="go('propiedades')">Viviendas y locales</button>
@@ -75,6 +75,14 @@ let db=load();
 function save(){localStorage.setItem(KEY,JSON.stringify(db));}
 
 let view='inicio';
+let selYear=String(new Date().getFullYear());
+function setYear(y){selYear=y;render();}
+function yearsList(){
+  const s=new Set([String(new Date().getFullYear()),selYear]);
+  db.invoices.forEach(i=>s.add(i.fecha.slice(0,4)));
+  db.expenses.forEach(e=>s.add(e.fecha.slice(0,4)));
+  return [...s].filter(Boolean).sort().reverse();
+}
 const views={inicio:vInicio,propiedades:vProps,inquilinos:vTenants,facturas:vInvoices,gastos:vExpenses,ajustes:vSettings};
 function go(v){view=v;render();}
 function render(){
@@ -88,7 +96,8 @@ function opts(list,sel){return list.map(x=>`<option value="${x.id}" ${x.id===sel
 
 /* ---------- INICIO: resumen y gráficos ---------- */
 function vInicio(){
-  const year=new Date().getFullYear()+'';
+  const year=selYear;
+  const selector=`<label style="max-width:160px;margin-bottom:12px">Año<select onchange="setYear(this.value)">${yearsList().map(y=>`<option value="${y}" ${y===year?'selected':''}>${y}</option>`).join('')}</select></label>`;
   const inv=db.invoices.filter(i=>i.fecha.startsWith(year));
   const exp=db.expenses.filter(e=>e.fecha.startsWith(year));
   const cobrado=inv.filter(i=>i.estado==='pagada').reduce((a,i)=>a+i.total,0);
@@ -97,6 +106,7 @@ function vInicio(){
   const ocupadas=db.props.length;
   return `
   <h2>Resumen ${year}</h2>
+  ${selector}
   <div class="grid">
     <div class="kpi"><small>Cobrado</small><b>${eur(cobrado)}</b></div>
     <div class="kpi"><small>Pendiente de cobro</small><b>${eur(pendiente)}</b></div>
@@ -106,7 +116,7 @@ function vInicio(){
     <div class="kpi"><small>Inquilinos</small><b>${db.tenants.length}</b></div>
   </div>
   <div class="card">
-    <h3>Ingresos y gastos (últimos 6 meses)</h3>
+    <h3>Ingresos y gastos de ${selYear}</h3>
     <div class="legend"><span><i style="background:#0f766e"></i>Facturado</span><span><i style="background:#f59e0b"></i>Gastos</span></div>
     <svg id="chart" viewBox="0 0 600 260" width="100%" style="margin-top:8px"></svg>
   </div>
@@ -123,13 +133,13 @@ function vInicio(){
 }
 function drawChart(){
   const svg=document.getElementById('chart'); if(!svg) return;
-  const meses=[];const now=new Date();
-  for(let k=5;k>=0;k--){const d=new Date(now.getFullYear(),now.getMonth()-k,1);meses.push({key:d.toISOString().slice(0,7),lab:d.toLocaleString('es-ES',{month:'short'})});}
+  const meses=[];
+  for(let m=0;m<12;m++){const d=new Date(+selYear,m,1);meses.push({key:`${selYear}-${String(m+1).padStart(2,'0')}`,lab:d.toLocaleString('es-ES',{month:'short'})});}
   const data=meses.map(m=>({lab:m.lab,
     ing:db.invoices.filter(i=>i.fecha.startsWith(m.key)).reduce((a,i)=>a+i.total,0),
     gas:db.expenses.filter(e=>e.fecha.startsWith(m.key)).reduce((a,e)=>a+(+e.importe||0),0)}));
   const max=Math.max(1,...data.flatMap(d=>[d.ing,d.gas]));
-  const W=600,H=260,pad=30,bw=24,step=(W-pad*2)/data.length;
+  const W=600,H=260,pad=30,bw=13,step=(W-pad*2)/data.length;
   let s='';
   for(let g=0;g<=4;g++){const y=H-pad-(H-pad*2)*g/4;s+=`<line x1="${pad}" x2="${W-pad}" y1="${y}" y2="${y}" stroke="#e5e7eb"/><text x="4" y="${y+4}">${Math.round(max*g/4)}€</text>`;}
   data.forEach((d,i)=>{

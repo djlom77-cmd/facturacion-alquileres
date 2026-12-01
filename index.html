@@ -72,10 +72,11 @@ function load(){
           props:[],tenants:[],invoices:[],expenses:[]};
 }
 let db=load();
-function save(){localStorage.setItem(KEY,JSON.stringify(db));}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db));}catch(e){alert('No hay espacio suficiente en el navegador. Quita algún contrato grande o exporta y limpia los datos.');}}
 
 let view='inicio';
 let editId=null;
+let editTenantId=null;
 let selYear=String(new Date().getFullYear());
 function setYear(y){selYear=y;render();}
 function yearsList(){
@@ -181,6 +182,7 @@ function delProp(id){if(!confirm('¿Eliminar esta propiedad? Sus facturas se con
 /* ---------- INQUILINOS ---------- */
 function vTenants(){
   return `<h2>Inquilinos</h2>
+  ${editTenantId?editTenantCard():''}
   <div class="card"><h3>Incorporar inquilino</h3>
     <form class="f" onsubmit="addTenant(event)">
       <label>Nombre o razón social<input name="nombre" required></label>
@@ -194,14 +196,54 @@ function vTenants(){
     </form>
   </div>
   <div class="card"><table>
-    <tr><th>Nombre</th><th>NIF/CIF</th><th>Contacto</th><th>Dirección</th><th>Propiedad</th><th>Desde</th><th></th></tr>
+    <tr><th>Nombre</th><th>NIF/CIF</th><th>Contacto</th><th>Dirección</th><th>Propiedad</th><th>Desde</th><th>Contrato</th><th></th></tr>
     ${db.tenants.map(t=>`<tr><td>${esc(t.nombre)}</td><td>${esc(t.nif)}</td><td>${esc(t.email)}<br>${esc(t.telefono)}</td><td>${esc(t.direccion)}</td><td>${esc(propName(t.propId))}</td><td>${esc(t.inicio)}</td>
-      <td><button class="d" onclick="delTenant('${t.id}')">Eliminar</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">Sin inquilinos.</td></tr>'}
+      <td>${t.contrato?`<a href="${t.contrato.data}" download="${esc(t.contrato.nombre)}">Ver contrato</a>`:'<span class="muted">Sin contrato</span>'}</td>
+      <td style="white-space:nowrap"><button class="s" onclick="editTenant('${t.id}')">Editar</button> <button class="d" onclick="delTenant('${t.id}')">Eliminar</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">Sin inquilinos.</td></tr>'}
   </table></div>`;
 }
 function addTenant(e){e.preventDefault();const f=e.target;
   db.tenants.push({id:uid(),nombre:f.nombre.value,nif:f.nif.value,email:f.email.value,telefono:f.telefono.value,direccion:f.direccion.value,propId:f.propId.value,inicio:f.inicio.value});
   save();render();return false;}
+function editTenant(id){editTenantId=id;render();window.scrollTo(0,0);}
+function editTenantCard(){
+  const t=db.tenants.find(x=>x.id===editTenantId); if(!t) return '';
+  return `<div class="card" style="border:2px solid var(--brand)"><h3>Editar inquilino</h3>
+  <form class="f" onsubmit="saveTenantEdit(event)">
+    <label>Nombre o razón social<input name="nombre" value="${esc(t.nombre)}" required></label>
+    <label>NIF / CIF<input name="nif" value="${esc(t.nif)}"></label>
+    <label>Email<input name="email" type="email" value="${esc(t.email)}"></label>
+    <label>Teléfono<input name="telefono" value="${esc(t.telefono)}"></label>
+    <label>Dirección fiscal<input name="direccion" value="${esc(t.direccion||'')}"></label>
+    <label>Propiedad<select name="propId">${db.props.map(p=>`<option value="${p.id}" ${p.id===t.propId?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select></label>
+    <label>Fecha de inicio<input name="inicio" type="date" value="${t.inicio}"></label>
+    <label>Contrato (PDF o imagen, máx. 3 MB)<input name="contrato" type="file" accept="application/pdf,image/*"></label>
+    ${t.contrato?`<div class="muted" style="grid-column:1/-1">Contrato actual: <b>${esc(t.contrato.nombre)}</b> · <a href="${t.contrato.data}" download="${esc(t.contrato.nombre)}">descargar</a> · <button type="button" class="d" onclick="quitarContrato()">Quitar</button></div>`:''}
+    <button class="p">Guardar cambios</button>
+    <button type="button" class="s" onclick="editTenantId=null;render()">Cancelar</button>
+  </form></div>`;
+}
+function quitarContrato(){
+  const t=db.tenants.find(x=>x.id===editTenantId); if(!t) return;
+  if(!confirm('¿Quitar el contrato guardado?')) return;
+  delete t.contrato; save(); render();
+}
+function saveTenantEdit(e){
+  e.preventDefault(); const f=e.target; const t=db.tenants.find(x=>x.id===editTenantId);
+  const file=f.contrato.files[0];
+  const finish=(contrato)=>{
+    Object.assign(t,{nombre:f.nombre.value,nif:f.nif.value,email:f.email.value,telefono:f.telefono.value,
+      direccion:f.direccion.value,propId:f.propId.value,inicio:f.inicio.value});
+    if(contrato) t.contrato=contrato;
+    editTenantId=null; save(); render();
+  };
+  if(!file){ finish(null); return false; }
+  if(file.size>3*1024*1024){ alert('El archivo supera 3 MB. Usa una versión más ligera del contrato.'); return false; }
+  const r=new FileReader();
+  r.onload=()=>finish({nombre:file.name,tipo:file.type,data:r.result,fecha:hoy()});
+  r.readAsDataURL(file);
+  return false;
+}
 function delTenant(id){if(!confirm('¿Eliminar inquilino?'))return;db.tenants=db.tenants.filter(t=>t.id!==id);save();render();}
 
 /* ---------- FACTURAS ---------- */

@@ -75,6 +75,7 @@ let db=load();
 function save(){localStorage.setItem(KEY,JSON.stringify(db));}
 
 let view='inicio';
+let editId=null;
 let selYear=String(new Date().getFullYear());
 function setYear(y){selYear=y;render();}
 function yearsList(){
@@ -208,14 +209,15 @@ function vInvoices(){
   const sinDatos=!db.props.length||!db.tenants.length;
   const s=db.settings;
   return `<h2>Facturas</h2>
+  ${editId?editCard():''}
   ${sinDatos?'<div class="card muted">Para facturar necesitas al menos una vivienda o local y un inquilino.</div>':`
   <div class="card"><h3>Nueva factura</h3>
     <form class="f" onsubmit="addInvoice(event)">
       <label>Fecha<input name="fecha" type="date" value="${hoy()}" required></label>
-      <label>Propiedad<select name="propId">${db.props.map(p=>`<option value="${p.id}">${esc(p.nombre)} (${p.tipo==='local'?'local':'vivienda'})</option>`).join('')}</select></label>
+      <label>Propiedad<select name="propId" onchange="document.getElementById('baseIn').value=(db.props.find(p=>p.id===this.value)||{}).renta||''">${db.props.map(p=>`<option value="${p.id}">${esc(p.nombre)} (${p.tipo==='local'?'local':'vivienda'})</option>`).join('')}</select></label>
       <label>Inquilino<select name="tenantId">${opts(db.tenants)}</select></label>
       <label>Concepto<input name="concepto" value="Alquiler mensual" required></label>
-      <label>Base imponible (€)<input name="base" type="number" step="0.01" required></label>
+      <label>Base imponible (€)<input id="baseIn" name="base" type="number" step="0.01" required value="${(db.props[0]||{}).renta||''}"></label>
       <label class="chk"><input type="checkbox" name="ret"> Aplicar retención IRPF ${s.irpf}%</label>
       <button class="p">Crear factura</button>
     </form>
@@ -229,6 +231,7 @@ function vInvoices(){
       <td><span class="tag ${i.estado==='pagada'?'pagada':'pendiente'}">${i.estado}</span></td>
       <td style="white-space:nowrap">
         <button class="s" onclick="verPDF('${i.id}')">PDF</button>
+        <button class="s" onclick="editInvoice('${i.id}')">Editar</button>
         <button class="s" onclick="toggleEstado('${i.id}')">${i.estado==='pagada'?'Pendiente':'Cobrada'}</button>
         <button class="d" onclick="delInvoice('${i.id}')">×</button></td></tr>`).join('')||'<tr><td colspan="10" class="muted">Sin facturas todavía.</td></tr>'}
   </table></div>`;
@@ -244,6 +247,29 @@ function addInvoice(e){e.preventDefault();const f=e.target;
   db.invoices.push({id:uid(),num,fecha:f.fecha.value,propId:prop.id,tenantId:f.tenantId.value,concepto:f.concepto.value,
     base,ivaPct,ivaAmt,retPct,retAmt,total:base+ivaAmt-retAmt,estado:'pendiente'});
   save();render();return false;}
+function editInvoice(id){editId=id;render();window.scrollTo(0,0);}
+function editCard(){
+  const i=db.invoices.find(x=>x.id===editId); if(!i) return '';
+  return `<div class="card" style="border:2px solid var(--brand)"><h3>Editar factura ${esc(i.num)}</h3>
+    <form class="f" onsubmit="saveEdit(event)">
+      <label>Número de factura<input name="num" value="${esc(i.num)}" required></label>
+      <label>Fecha<input name="fecha" type="date" value="${i.fecha}" required></label>
+      <label>Propiedad<select name="propId">${db.props.map(p=>`<option value="${p.id}" ${p.id===i.propId?'selected':''}>${esc(p.nombre)}</option>`).join('')}</select></label>
+      <label>Inquilino<select name="tenantId">${db.tenants.map(t=>`<option value="${t.id}" ${t.id===i.tenantId?'selected':''}>${esc(t.nombre)}</option>`).join('')}</select></label>
+      <label>Concepto<input name="concepto" value="${esc(i.concepto)}" required></label>
+      <label>Base imponible (€)<input name="base" type="number" step="0.01" value="${i.base}" required></label>
+      <label>Estado<select name="estado"><option value="pendiente" ${i.estado!=='pagada'?'selected':''}>Pendiente</option><option value="pagada" ${i.estado==='pagada'?'selected':''}>Cobrada</option></select></label>
+      <label class="chk"><input type="checkbox" name="ret" ${i.retPct?'checked':''}> Retención IRPF</label>
+      <button class="p">Guardar cambios</button>
+      <button type="button" class="s" onclick="editId=null;render()">Cancelar</button>
+    </form></div>`;
+}
+function saveEdit(e){e.preventDefault();const f=e.target;const i=db.invoices.find(x=>x.id===editId);
+  const prop=db.props.find(p=>p.id===f.propId.value); const s=db.settings;
+  const base=+f.base.value||0; const ivaPct=prop.tipo==='local'?s.ivaLocal:s.ivaVivienda; const retPct=f.ret.checked?s.irpf:0;
+  Object.assign(i,{num:f.num.value,fecha:f.fecha.value,propId:prop.id,tenantId:f.tenantId.value,concepto:f.concepto.value,
+    base,ivaPct,ivaAmt:base*ivaPct/100,retPct,retAmt:base*retPct/100,estado:f.estado.value});
+  i.total=i.base+i.ivaAmt-i.retAmt; editId=null; save(); render(); return false;}
 function toggleEstado(id){const i=db.invoices.find(x=>x.id===id);i.estado=i.estado==='pagada'?'pendiente':'pagada';save();render();}
 function delInvoice(id){if(!confirm('¿Eliminar factura?'))return;db.invoices=db.invoices.filter(x=>x.id!==id);save();render();}
 
@@ -256,14 +282,66 @@ const CSS={
    h1{margin:0;font-size:24px}.box{background:#f1f5f9;border-radius:10px;padding:12px;margin-top:14px}
    table{width:100%;border-collapse:collapse;margin-top:18px}th{color:#0f766e;text-transform:uppercase;font-size:11px;text-align:left;padding:8px}
    td{padding:10px 8px;border-bottom:1px solid #e5e7eb}th.r,td.r{text-align:right}.tot{background:#0f766e;color:#fff;font-weight:bold;padding:12px;border-radius:10px;margin-top:12px;display:flex;justify-content:space-between}`,
+ factura:`body{font-family:Georgia,'Times New Roman',serif;color:#111;font-size:14px}
+   .fx-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
+   .fx-title{font-size:46px;font-weight:300;color:#555;letter-spacing:1px;text-align:right}
+   .fx-rule{border-top:3px solid #111;margin:6px 0 12px}
+   .fx-right{width:46%;text-align:right}
+   .fx-lbl{font-weight:bold;font-size:12px;letter-spacing:.5px;margin-top:10px}
+   .fx-num{font-size:22px;font-weight:bold}
+   .fx-fecha{font-size:15px;color:#333}
+   .fx-emisor{margin-top:14px;color:#555;font-size:13px;line-height:1.5}
+   .fx-emisor b{color:#111;font-size:15px}
+   .fx-2col{display:flex;justify-content:space-between;margin-top:34px;gap:30px}
+   .fx-2col>div{width:48%}
+   .fx-h{font-weight:bold;font-size:12px;letter-spacing:.5px;border-bottom:1px solid #ddd;padding-bottom:6px;margin-bottom:8px}
+   .fx-cli{color:#444;line-height:1.5}.fx-cli b{color:#111;font-size:16px}
+   .fx-t{width:100%;border-collapse:collapse;margin-top:34px;font-family:Helvetica,Arial,sans-serif;font-size:13px}
+   .fx-t th{text-align:left;font-size:11px;letter-spacing:.5px;padding:8px 6px;border-bottom:3px solid #111}
+   .fx-t td{padding:14px 6px;border-bottom:1px solid #eee;color:#333;vertical-align:top}
+   .fx-t .c{text-align:center}.fx-t .r{text-align:right}
+   .fx-tot{margin-left:auto;width:46%;margin-top:26px}
+   .fx-tot div{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee;color:#333}
+   .fx-tot .neg span:last-child{color:#dc2626}
+   .fx-final{font-weight:bold;font-size:20px;color:#111;border-bottom:none!important;margin-top:6px}
+   .fx-final span:last-child{border-bottom:3px double #111;padding-bottom:2px}
+   .fx-notas{margin-top:60px;border-top:1px solid #ddd;padding-top:14px;font-size:13px;color:#333}`,
  minimal:`body{font-family:Helvetica,Arial,sans-serif;color:#111}h1{font-size:18px;font-weight:600;margin:0}.meta{color:#666;font-size:12px;margin-top:4px}
    table{width:100%;border-collapse:collapse;margin-top:30px;font-size:13px}th{text-align:left;font-weight:500;color:#666;border-bottom:1px solid #111;padding:6px 0}
    td{padding:8px 0;border-bottom:1px solid #eee}th.r,td.r{text-align:right}.tot{margin-top:18px;text-align:right;font-size:16px}`
 };
+function fechaLarga(f){return new Date(f+'T12:00:00').toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'});}
+function buildFx(i,p,t,s,logo){
+  const detalle=p?`${esc(p.nombre)}${p.direccion?' · '+esc(p.direccion):''}`:'';
+  return `
+  <div class="fx-top">
+    <div style="width:50%">${logo}<div class="fx-emisor"><b>${esc(s.nombre)}</b><br>NIF: ${esc(s.nif)}<br>${esc(s.direccion)}</div></div>
+    <div class="fx-right"><div class="fx-title">FACTURA</div><div class="fx-rule"></div>
+      <div class="fx-lbl">NÚMERO</div><div class="fx-num">${esc(i.num)}</div>
+      <div class="fx-lbl">FECHA</div><div class="fx-fecha">${fechaLarga(i.fecha)}</div></div>
+  </div>
+  <div class="fx-2col">
+    <div><div class="fx-h">CLIENTE</div><div class="fx-cli"><b>${esc(t.nombre)}</b><br>CIF/NIF: ${esc(t.nif)}<br>${esc(t.direccion||'')}</div></div>
+    <div><div class="fx-h">CONCEPTO</div><div>${esc(i.concepto)}</div></div>
+  </div>
+  <table class="fx-t">
+    <tr><th>DESCRIPCIÓN / DETALLE</th><th class="c">CANT.</th><th class="r">PRECIO UNIT.</th><th class="r">IMPORTE</th></tr>
+    <tr><td>${esc(i.concepto)}${detalle?'<br><span style="color:#777;font-size:12px">'+detalle+'</span>':''}</td>
+      <td class="c">1</td><td class="r" style="color:#777">${eur(i.base)}</td><td class="r"><b>${eur(i.base)}</b></td></tr>
+  </table>
+  <div class="fx-tot">
+    <div><span>Base Imponible</span><span>${eur(i.base)}</span></div>
+    <div><span>I.V.A. (${i.ivaPct}%)</span><span>${eur(i.ivaAmt)}</span></div>
+    ${i.retPct?`<div class="neg"><span>Retención I.R.P.F. (${i.retPct}%)</span><span>- ${eur(i.retAmt)}</span></div>`:''}
+    <div class="fx-final"><span>TOTAL EUR</span><span>${eur(i.total)}</span></div>
+  </div>
+  <div class="fx-notas"><div class="fx-h">NOTAS Y OBSERVACIONES</div>
+    <div>Gracias por su confianza.${s.iban?' Pago por transferencia a IBAN '+esc(s.iban)+'.':''}</div></div>`;
+}
 function verPDF(id){
   const i=db.invoices.find(x=>x.id===id), s=db.settings, p=db.props.find(x=>x.id===i.propId), t=db.tenants.find(x=>x.id===i.tenantId)||{};
   const logo=s.logo?`<img src="${s.logo}" style="max-height:70px;max-width:180px">`:'';
-  const body=`
+  const body=s.plantilla==='factura'?buildFx(i,p,t,s,logo):`
     <div class="${s.plantilla==='moderna'?'band':'top'}">
       <div>${s.plantilla==='moderna'?'':logo}<h1>${esc(s.nombre||'Factura')}</h1><div class="meta">${esc(s.nif)}<br>${esc(s.direccion)}</div></div>
       <div style="text-align:right">${s.plantilla==='moderna'?logo:''}<div class="meta">Factura</div><b>${esc(i.num)}</b><div class="meta">${esc(i.fecha)}</div></div>
@@ -319,7 +397,7 @@ function vSettings(){
       <label>IVA viviendas (%)<input name="ivaVivienda" type="number" value="${s.ivaVivienda}"></label>
       <label>Retención IRPF (%)<input name="irpf" type="number" value="${s.irpf}"></label>
       <label>Plantilla de PDF<select name="plantilla">
-        ${[['clasica','Clásica (serif, elegante)'],['moderna','Moderna (color y bloques)'],['minimal','Minimal (sobria)']].map(([v,l])=>`<option value="${v}" ${s.plantilla===v?'selected':''}>${l}</option>`).join('')}
+        ${[['factura','Factura formal (plantilla de referencia)'],['clasica','Clásica (serif, elegante)'],['moderna','Moderna (color y bloques)'],['minimal','Minimal (sobria)']].map(([v,l])=>`<option value="${v}" ${s.plantilla===v?'selected':''}>${l}</option>`).join('')}
       </select></label>
       <button class="p">Guardar ajustes</button>
     </form>
